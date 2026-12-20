@@ -8,6 +8,7 @@ import { recordAuditSafe } from "../db/repositories/audit";
 import { nowDbDateTime } from "../domain/dates";
 import { DomainError } from "../domain/errors";
 import { setMoneyFormatConfig } from "../domain/money";
+import { getActiveLimit } from "../license/service";
 import { handle, type HandlerContext } from "./handle";
 
 const DATA_URL_IMAGE_RE = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
@@ -149,6 +150,18 @@ export function buildSettingsHandlers() {
         throw new DomainError("CONFLICT", "That username already exists.", {
           username: "That username already exists.",
         });
+      }
+      const maxUsers = getActiveLimit<number>(ctx.db, "max_users");
+      if (typeof maxUsers === "number" && maxUsers > 0) {
+        const activeCount = usersRepo
+          .list(ctx.db)
+          .filter((u) => u.active === 1).length;
+        if (activeCount >= maxUsers) {
+          throw new DomainError(
+            "RULE",
+            `Your license allows up to ${maxUsers} active user${maxUsers === 1 ? "" : "s"}. Upgrade your plan or deactivate an unused account.`,
+          );
+        }
       }
       const passwordHash = await hashPassword(input.password);
       const id = usersRepo.insert(ctx.db, {

@@ -2,6 +2,7 @@ import type { AuthChannels } from "./auth";
 import type { CustomersChannels } from "./customers";
 import type { ExpensesChannels } from "./expenses";
 import type { InventoryChannels } from "./inventory";
+import type { LicenseChannels } from "./license";
 import type { ReportsChannels } from "./reports";
 import type { SalesChannels } from "./sales";
 import type { SettingsChannels } from "./settings";
@@ -20,7 +21,8 @@ export type IpcChannels = AuthChannels &
   ExpensesChannels &
   ShiftsChannels &
   UpdaterChannels &
-  SyncChannels;
+  SyncChannels &
+  LicenseChannels;
 
 export type ChannelName = keyof IpcChannels;
 

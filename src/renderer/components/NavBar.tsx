@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import type { UserRole } from "@shared/ipc/auth";
+import type { LicenseStateDto } from "@shared/ipc/license";
 import type { WindowMode } from "@shared/ipc/settings";
 import type { SyncStatusDto } from "@shared/ipc/sync";
 import type { UpdateStateDto } from "@shared/ipc/updater";
@@ -47,6 +48,7 @@ export function NavBar() {
   const [username, setUsername] = useState<string | null>(session?.username ?? null);
   const [role, setRole] = useState<UserRole>(session?.role ?? "owner");
   const [updateNotice, setUpdateNotice] = useState<UpdateStateDto | null>(null);
+  const [licenseState, setLicenseState] = useState<LicenseStateDto | null>(null);
   const [stockAlertCount, setStockAlertCount] = useState<number>(0);
   const [windowMode, setWindowMode] = useState<WindowMode>("windowed");
   const [syncStatus, setSyncStatus] = useState<SyncStatusDto | null>(null);
@@ -139,6 +141,25 @@ export function NavBar() {
         .catch(() => {});
     };
 
+    const refreshLicenseState = () => {
+      call("license:getState", undefined)
+        .then((res) => {
+          if (cancelled || !res || typeof res !== "object" || !("status" in res)) return;
+          setLicenseState(res);
+        })
+        .catch(() => {});
+    };
+
+    const onLicenseUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<LicenseStateDto | undefined>).detail;
+      if (detail && typeof detail === "object" && "status" in detail) {
+        setLicenseState(detail);
+      } else {
+        refreshLicenseState();
+      }
+    };
+    window.addEventListener("stockbill:license-updated", onLicenseUpdated);
+
     call("window:getMode", undefined)
       .then((res) => {
         if (
@@ -178,9 +199,11 @@ export function NavBar() {
           setRole(resolvedRole);
           if (resolvedRole === "owner") {
             refreshUpdateState();
+            refreshLicenseState();
             delayedTimer = setTimeout(refreshUpdateState, 9_500);
             onFocusHandler = () => {
               refreshUpdateState();
+              refreshLicenseState();
               refreshAlertCount();
               refreshSyncStatus();
             };
@@ -207,6 +230,7 @@ export function NavBar() {
       cancelled = true;
       window.removeEventListener("stockbill:window-mode", onWindowModeEvent);
       window.removeEventListener("stockbill:inventory-updated", onInventoryUpdated);
+      window.removeEventListener("stockbill:license-updated", onLicenseUpdated);
       window.removeEventListener(OFFLINE_QUEUE_EVENT, onQueueUpdate);
       window.removeEventListener("storage", onQueueUpdate);
       if (delayedTimer) clearTimeout(delayedTimer);
@@ -398,6 +422,59 @@ export function NavBar() {
           </Link>
         </div>
       )}
+      {role === "owner" &&
+        licenseState &&
+        (licenseState.status === "trial" ||
+          licenseState.status === "read-only" ||
+          licenseState.status === "updates-expired" ||
+          licenseState.showUnverifiedNotice) && (
+          <div
+            className="no-print"
+            role="status"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "var(--space-4)",
+              padding: "var(--space-2) var(--space-8)",
+              background:
+                licenseState.status === "read-only"
+                  ? "var(--paper-hi)"
+                  : licenseState.status === "trial"
+                    ? "var(--amber-bg)"
+                    : "var(--paper)",
+              borderBottom: "var(--border-thin) solid var(--ink)",
+              fontSize: "var(--text-xs)",
+            }}
+          >
+            <strong>
+              {licenseState.status === "read-only"
+                ? licenseState.reason === "SEAT_LIMIT"
+                  ? t("lic.seatLimitBanner")
+                  : t("lic.readOnlyBanner")
+                : licenseState.status === "trial"
+                  ? t("lic.trialBanner", { days: licenseState.trialDaysRemaining ?? 0 })
+                  : licenseState.showUnverifiedNotice
+                    ? t("lic.unverifiedNote", { days: licenseState.unverifiedDays })
+                    : t("lic.updatesExpiredBanner", {
+                        date: (licenseState.updatesUntil ?? "").slice(0, 10),
+                      })}
+            </strong>
+            <Link
+              to="/settings"
+              style={{
+                color: "var(--red)",
+                fontWeight: 700,
+                textDecoration: "underline",
+                minHeight: "32px",
+                display: "inline-flex",
+                alignItems: "center",
+              }}
+            >
+              {t("lic.manageLicense")}
+            </Link>
+          </div>
+        )}
     </>
   );
 }

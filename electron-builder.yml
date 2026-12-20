@@ -20,6 +20,7 @@ files:
   - "!src/**"
   - "!**/*.test.*"
   - "!**/*.spec.*"
+  - "!**/*.map"
   - "!bun.lock"
   - "!tsconfig*.json"
 
@@ -27,6 +28,7 @@ asar: true
 asarUnpack:
   - "**/*.node"
 npmRebuild: true
+afterPack: ./scripts/apply-fuses.cjs
 
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
@@ -58,7 +60,8 @@ mac:
   category: public.app-category.business
   identity: null
 
+# Generic static-host feed URL supplied at build time via STOCKBILL_UPDATE_FEED_URL.
+# Contains installers, latest*.yml, and .blockmap files only — never source code.
 publish:
-  - provider: github
-    owner: Mainali1
-    repo: StockBill-Stock-inventory-billing-system
+  - provider: generic
+    url: ${env.STOCKBILL_UPDATE_FEED_URL}

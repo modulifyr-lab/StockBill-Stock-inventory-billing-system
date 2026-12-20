@@ -24,6 +24,11 @@ export async function call<C extends ChannelName>(
 ): Promise<IpcChannels[C]["out"]> {
   const result = (await window.api.invoke(channel, payload)) as ApiResult<IpcChannels[C]["out"]>;
   if (!result.ok) {
+    if (result.error.code === "LICENSE_READ_ONLY" && typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("stockbill:license-readonly", { detail: result.error.message }),
+      );
+    }
     throw new ApiCallError(result.error.code, result.error.message, result.error.fields);
   }
   return result.data;

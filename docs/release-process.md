@@ -1,10 +1,10 @@
 # StockBill Release Pipeline
 
-This document outlines the continuous integration, semantic versioning, and multi-platform packaging pipeline for StockBill.
+This document outlines the continuous integration, semantic versioning, binary hardening, and multi-platform packaging pipeline for StockBill.
 
 ## Pipeline Flowchart
 
-The following Mermaid diagram traces the path of code changes from pull request to a published GitHub Release:
+The following Mermaid diagram traces the path of code changes from pull request to a published release:
 
 ```mermaid
 flowchart TD
@@ -35,12 +35,49 @@ flowchart TD
     Lin --> Upload_Lin[Upload Linux Artifact]
     Mac --> Upload_Mac[Upload macOS Artifact]
 
-    Upload_Win --> Rel_Publish[Publish GitHub Release]
+    Upload_Win --> Rel_Publish[Publish GitHub Release / Generic Static Host]
     Upload_Lin --> Rel_Publish
     Upload_Mac --> Rel_Publish
 
-    Rel_Publish --> Release_Done[Release published with notes & installers]
+    Rel_Publish --> Release_Done[Installers & latest*.yml published without source code]
 ```
+
+## Private Source & Separate Releases-Only Update Host
+
+When selling StockBill commercially, keep the source code repository **private** and publish compiled installers to a **separate releases-only static host** (such as Cloudflare R2, S3, or any HTTPS static bucket) using `electron-updater`'s `generic` provider.
+
+What to upload to the releases bucket (and nothing else):
+- `StockBill-<version>-win-x64.exe` and `StockBill-<version>-win-x64.exe.blockmap`
+- `StockBill-<version>-linux-x86_64.AppImage`
+- `StockBill-<version>-mac-arm64.dmg` and `StockBill-<version>-mac-arm64.zip` and `.blockmap`
+- `latest.yml`, `latest-linux.yml`, `latest-mac.yml` (contains SHA-512 checksums that `electron-updater` verifies on download)
+
+Never upload source code, `.map` files, or credentials to the public host.
+
+### Build-Time Configuration (Public Values Only)
+
+Set these as GitHub Repository **Variables** (no secrets are embedded in the app):
+- `STOCKBILL_LICENSE_SERVER_URL`: HTTPS base URL of the license server.
+- `STOCKBILL_LICENSE_KEYRING_JSON`: JSON array of Ed25519 public keys: `[{"key_id":"k1","public_key":"<base64>"}]`.
+- `STOCKBILL_UPDATE_FEED_URL`: HTTPS base URL of the releases-only static host.
+
+For uploading from CI to an S3-compatible bucket, set these as GitHub Repository **Secrets** (never bundled into the app):
+- `RELEASES_S3_BUCKET`
+- `RELEASES_S3_ENDPOINT`
+- `RELEASES_S3_ACCESS_KEY_ID`
+- `RELEASES_S3_SECRET_ACCESS_KEY`
+
+### Binary Hardening (Electron Fuses)
+
+During packaging, `scripts/apply-fuses.cjs` flips Electron fuses to raise the effort of casual tampering:
+- `RunAsNode`: disabled
+- `EnableNodeOptionsEnvironmentVariable`: disabled
+- `EnableNodeCliInspectArguments`: disabled
+- `OnlyLoadAppFromAsar`: enabled
+- `EnableEmbeddedAsarIntegrityValidation`: enabled
+- `EnableCookieEncryption`: enabled
+
+Release builds also emit no source maps (`sourcemap: false` in `electron.vite.config.ts`).
 
 ## Commit Types and Semantic Version Bumping
 

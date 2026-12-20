@@ -26,6 +26,7 @@ flowchart LR
     uc17(["Switch windowed, bordered & borderless display modes (WIN-1)"])
     uc18(["Choose English or Nepali language & print sheets (LANG-1, LANG-2)"])
     uc19(["Pair terminals, queue offline bills & sync live (SYNC-1 to SYNC-5)"])
+    uc20(["Manage trial, license activation & seats (LIC-1 to LIC-12)"])
 
     owner --- uc1
     owner --- uc2
@@ -46,6 +47,7 @@ flowchart LR
     owner --- uc17
     owner --- uc18
     owner --- uc19
+    owner --- uc20
 
     clerk --- uc2
     clerk --- uc7

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { useNavigate, Navigate, Route, Routes } from "react-router-dom";
 import type { IpcChannels } from "@shared/ipc";
 import { call } from "./api";
+import { useTranslation } from "./i18n";
 import { setMoneyFormatConfig } from "./money";
 import { SessionContext, type SessionControls } from "./session";
 import { subscribeSyncEvents } from "./sync/events";
@@ -45,6 +46,77 @@ function Guard({
     return <>{children}</>;
   }
   return <Navigate to="/" replace />;
+}
+
+function ReadOnlyToast(): ReactNode {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const onReadOnly = () => setVisible(true);
+    window.addEventListener("stockbill:license-readonly", onReadOnly);
+    return () => window.removeEventListener("stockbill:license-readonly", onReadOnly);
+  }, []);
+
+  if (!visible) return null;
+
+  return (
+    <div
+      role="alert"
+      className="no-print"
+      style={{
+        position: "fixed",
+        bottom: "var(--space-6)",
+        left: "50%",
+        transform: "translateX(-50%)",
+        zIndex: 1200,
+        display: "flex",
+        alignItems: "center",
+        gap: "var(--space-3)",
+        padding: "var(--space-3) var(--space-4)",
+        background: "var(--paper-hi)",
+        border: "var(--border-thick) solid var(--red)",
+        color: "var(--ink)",
+        fontSize: "var(--text-sm)",
+        boxShadow: "var(--shadow-frame)",
+      }}
+    >
+      <span>{t("lic.readOnlyError")}</span>
+      <button
+        type="button"
+        onClick={() => {
+          setVisible(false);
+          navigate("/settings");
+        }}
+        style={{
+          minHeight: "32px",
+          padding: "0 var(--space-3)",
+          background: "var(--red)",
+          border: "var(--border-thin) solid var(--red)",
+          color: "var(--paper-hi)",
+          fontWeight: 600,
+          cursor: "pointer",
+        }}
+      >
+        {t("lic.manageLicense")}
+      </button>
+      <button
+        type="button"
+        onClick={() => setVisible(false)}
+        style={{
+          minHeight: "32px",
+          padding: "0 var(--space-2)",
+          background: "transparent",
+          border: "var(--border-thin) solid var(--ink)",
+          color: "var(--ink)",
+          cursor: "pointer",
+        }}
+      >
+        {t("lic.dismiss")}
+      </button>
+    </div>
+  );
 }
 
 export function App() {
@@ -147,6 +219,7 @@ export function App() {
 
   return (
     <SessionContext.Provider value={sessionControls}>
+      <ReadOnlyToast />
       <Routes>
         <Route
           path="/setup"

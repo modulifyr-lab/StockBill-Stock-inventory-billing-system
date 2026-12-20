@@ -19,6 +19,8 @@ import {
   isValidGithubSegment,
   normalizeVersion,
 } from "../domain/updater";
+import { getBuildUpdateFeedUrl } from "../license/buildConfig";
+import { checkUpdateAllowedByCurrentLicense } from "../license/service";
 
 const KEY_AUTO_CHECK = "updater_auto_check";
 const KEY_REPO_OWNER = "updater_repo_owner";
@@ -48,6 +50,7 @@ export interface UpdaterDeps {
   platform?: NodeJS.Platform;
   appImagePath?: string | undefined;
   tempDir?: string;
+  feedUrl?: string;
   createAutoUpdater?: () => Promise<ElectronAutoUpdater> | ElectronAutoUpdater;
   spawnInstaller?: (filePath: string, platform: NodeJS.Platform) => Promise<void> | void;
   quitApp?: () => void;
@@ -316,14 +319,22 @@ async function ensureAutoUpdater(
   // so Windows Authenticode verification must not reject valid GitHub Release assets.
   extra.verifyUpdateCodeSignature = async () => null;
 
-  const feedKey = `${config.repoOwner}/${config.repoName}`;
+  const genericFeedUrl = (deps?.feedUrl ?? getBuildUpdateFeedUrl()).replace(/\/+$/, "");
+  const feedKey = genericFeedUrl ? `generic:${genericFeedUrl}` : `${config.repoOwner}/${config.repoName}`;
   if (lastFeedKey !== feedKey) {
     lastFeedKey = feedKey;
-    updater.setFeedURL({
-      provider: "github",
-      owner: config.repoOwner,
-      repo: config.repoName,
-    });
+    if (genericFeedUrl) {
+      updater.setFeedURL({
+        provider: "generic",
+        url: genericFeedUrl,
+      });
+    } else {
+      updater.setFeedURL({
+        provider: "github",
+        owner: config.repoOwner,
+        repo: config.repoName,
+      });
+    }
   }
 
   if (!autoUpdaterWired) {
@@ -460,6 +471,7 @@ export async function checkForUpdates(
   fallbackInstallerPath = null;
 
   const packaged = resolveIsPackaged(deps);
+  const genericFeedUrl = (deps?.feedUrl ?? getBuildUpdateFeedUrl()).replace(/\/+$/, "");
   const useNative = packaged && isNativeAutoUpdaterActive(deps);
 
   if (useNative) {
@@ -473,29 +485,82 @@ export async function checkForUpdates(
       if (candidate) {
         hasNativeUpdateCandidate = isNewerVersion(candidate, currentVersion);
         runtimeState.latestVersion = candidate;
-        runtimeState.releaseUrl = `https://github.com/${config.repoOwner}/${config.repoName}/releases/tag/v${candidate}`;
+        runtimeState.releaseDate = result?.updateInfo?.releaseDate ?? runtimeState.releaseDate;
+        runtimeState.releaseUrl = genericFeedUrl
+          ? genericFeedUrl
+          : `https://github.com/${config.repoOwner}/${config.repoName}/releases/tag/v${candidate}`;
         runtimeState.status = hasNativeUpdateCandidate ? "AVAILABLE" : "UP_TO_DATE";
-        // Best-effort enrichment from GitHub Releases REST API for asset link + clean notes
-        try {
-          const meta = await queryGithubReleaseApi(config, currentVersion, deps);
-          if (meta.found) {
-            runtimeState.downloadUrl = meta.downloadUrl;
-            if (!runtimeState.releaseNotes) runtimeState.releaseNotes = meta.releaseNotes;
-            if (!runtimeState.releaseName) runtimeState.releaseName = meta.releaseName;
-            if (!runtimeState.releaseDate) runtimeState.releaseDate = meta.releaseDate;
-            runtimeState.releaseUrl = meta.releaseUrl;
+        if (hasNativeUpdateCandidate) {
+          const gate = checkUpdateAllowedByCurrentLicense(db, runtimeState.releaseDate);
+          if (!gate.allowed && gate.message) {
+            runtimeState.autoInstallNote = gate.message;
           }
-        } catch {
-          // Ignore enrichment errors when native check succeeded
+        }
+        if (!genericFeedUrl) {
+          // Best-effort enrichment from GitHub Releases REST API when not using a generic feed
+          try {
+            const meta = await queryGithubReleaseApi(config, currentVersion, deps);
+            if (meta.found) {
+              runtimeState.downloadUrl = meta.downloadUrl;
+              if (!runtimeState.releaseNotes) runtimeState.releaseNotes = meta.releaseNotes;
+              if (!runtimeState.releaseName) runtimeState.releaseName = meta.releaseName;
+              if (!runtimeState.releaseDate) runtimeState.releaseDate = meta.releaseDate;
+              runtimeState.releaseUrl = meta.releaseUrl;
+            }
+          } catch {
+            // Ignore enrichment errors when native check succeeded
+          }
         }
         return getUpdateState(db, deps);
       }
-      // If checkForUpdates returned null (e.g. non-AppImage Linux or disabled updater),
-      // fall through cleanly to the GitHub Releases REST API check below.
     } catch {
-      // Fall back cleanly to GitHub Releases REST API if latest*.yml metadata is missing/unreachable
       hasNativeUpdateCandidate = false;
     }
+  }
+
+  if (genericFeedUrl) {
+    hasNativeUpdateCandidate = false;
+    const channelFile =
+      resolvePlatform(deps) === "win32"
+        ? "latest.yml"
+        : resolvePlatform(deps) === "darwin"
+          ? "latest-mac.yml"
+          : "latest-linux.yml";
+    try {
+      const fetchImpl = deps?.fetchFn ?? fetch;
+      const resp = await fetchImpl(`${genericFeedUrl}/${channelFile}`);
+      if (!resp.ok) {
+        throw new Error(`Update server responded with HTTP ${resp.status}.`);
+      }
+      const yaml = await resp.text();
+      const versionMatch = /^version:\s*['"]?([^\r\n'"]+)['"]?/m.exec(yaml);
+      const dateMatch = /^releaseDate:\s*['"]?([^\r\n'"]+)['"]?/m.exec(yaml);
+      const pathMatch = /^path:\s*['"]?([^\r\n'"]+)['"]?/m.exec(yaml);
+      const latestVersion = versionMatch?.[1] ? normalizeVersion(versionMatch[1]) : currentVersion;
+      const releaseDate = dateMatch?.[1]?.trim() ?? null;
+      const assetPath = pathMatch?.[1]?.trim() ?? null;
+
+      runtimeState.latestVersion = latestVersion;
+      runtimeState.releaseName = `StockBill v${latestVersion}`;
+      runtimeState.releaseDate = releaseDate;
+      runtimeState.releaseUrl = genericFeedUrl;
+      runtimeState.downloadUrl = assetPath ? `${genericFeedUrl}/${assetPath}` : null;
+      runtimeState.downloadProgress = null;
+      runtimeState.status = isNewerVersion(latestVersion, currentVersion)
+        ? "AVAILABLE"
+        : "UP_TO_DATE";
+      if (runtimeState.status === "AVAILABLE") {
+        const gate = checkUpdateAllowedByCurrentLicense(db, releaseDate);
+        if (!gate.allowed && gate.message) {
+          runtimeState.autoInstallNote = gate.message;
+        }
+      }
+    } catch (err) {
+      runtimeState.status = "ERROR";
+      runtimeState.error =
+        err instanceof Error ? err.message : "Could not reach the update server.";
+    }
+    return getUpdateState(db, deps);
   }
 
   hasNativeUpdateCandidate = false;
@@ -617,6 +682,11 @@ export async function downloadUpdate(
     return getUpdateState(db, deps);
   }
 
+  const licenseGate = checkUpdateAllowedByCurrentLicense(db, runtimeState.releaseDate);
+  if (!licenseGate.allowed && licenseGate.message) {
+    throw new DomainError("RULE", licenseGate.message);
+  }
+
   const useNative = isNativeAutoUpdaterActive(deps) && hasNativeUpdateCandidate;
   const fallbackUrl = runtimeState.downloadUrl;
   if (!useNative && !fallbackUrl) {
@@ -725,6 +795,11 @@ export async function installUpdate(
   }
   if (runtimeState.status !== "DOWNLOADED") {
     throw new DomainError("RULE", "Download an update before installing.");
+  }
+
+  const licenseGate = checkUpdateAllowedByCurrentLicense(db, runtimeState.releaseDate);
+  if (!licenseGate.allowed && licenseGate.message) {
+    throw new DomainError("RULE", licenseGate.message);
   }
 
   // Run any due on-close SQLite backup BEFORE spawning the installer so the

@@ -8,6 +8,7 @@ import * as usersRepo from "../db/repositories/users";
 import { nowDbDateTime } from "../domain/dates";
 import { getSavedLanguage, saveLanguage } from "../domain/language";
 import { getSyncModeReadOnly } from "../domain/sync";
+import { startTrialIfNeeded } from "../license/service";
 
 const setupInputSchema = z
   .object({
@@ -98,6 +99,8 @@ export function register(): void {
         createdAt: nowDbDateTime(),
       });
     })();
+
+    startTrialIfNeeded(ctx.db);
 
     const applySession = ctx.setSession ?? setSession;
     applySession({

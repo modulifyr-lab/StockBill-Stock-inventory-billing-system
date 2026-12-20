@@ -28,7 +28,7 @@ export function Panel({ title, children, footer }: PanelProps): React.JSX.Elemen
           paddingBottom: "var(--space-2)",
         }}
       >
-        <h2 style={{ fontSize: "var(--text-lg)", margin: 0 }}>{title}</h2>
+        <h2 style={{ fontSize: "var(--text-lg)", margin: 0, width: "100%" }}>{title}</h2>
       </div>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
         {children}

@@ -163,6 +163,20 @@ Derived values (never stored): product status, supplier due, customer Khata due 
 - **SYNC-4** Provide Setup/Login terminal pairing controls, live NavBar sync badge + manual Sync button, Settings host/terminal configuration + live connected terminals monitor, and automatic background screen refresh across all views.
 - **SYNC-5** Queue Cash and QR bills locally FIFO (`localStorage`) on Desk Clerk terminals whenever the Host Shop Server is temporarily unreachable, block offline Khata credit sales with a clear alert, surface a queued counter badge in `NavBar`, and flush queued bills automatically upon reconnection or manual `Sync`.
 
+### Licensing, Trial & Protected Updates
+- **LIC-1** Validate the 7-segment license key format (`PREFIX-PLAN-XXXX-XXXX-XXXX-XXXX-CHECK`) and SHA-256 checksum (`LIC-CHK-v1:`) locally before any network request, and display only the last 4 characters in the UI.
+- **LIC-2** Verify every signed license lease against the build-embedded Ed25519 public keyring (supporting both `X-License-Signature` header and JSON body `signature` field over raw response bytes), rejecting tampered signatures and unknown `key_id` entries.
+- **LIC-3** Start a 14-day full-feature trial after first-run shop setup, persisted independently in `settings` and `userData/trial-state.json` (using the earlier timestamp), transitioning to `read-only` when ended.
+- **LIC-4** Activate license keys via `POST /api/v1/activate` with a privacy-safe hashed `device_id`, storing the signed lease and `activation_token` outside SQLite in owner-only `userData/license-lease.json`.
+- **LIC-5** Reject mismatched nonces and treat network errors, timeouts, HTTP 5xx, `RATE_LIMITED`, `SERVER_ERROR`, and unsigned responses as `unknown` without altering the active license state.
+- **LIC-6** Move the app to `read-only` mode only when a cryptographically verified response reports `REVOKED`, `SUSPENDED`, or `EXPIRED`.
+- **LIC-7** Keep perpetual licenses (`license_expires_at: null`) working offline indefinitely, showing only a quiet unverified notice after 60 days without blocking.
+- **LIC-8** Block installing updates whose build/release date falls after `updates_until` while keeping the installed version fully functional (`updates-expired`).
+- **LIC-9** Transition time-limited licenses to `licensed-unverified` when offline past the lease check interval and to `read-only` once `license_expires_at` passes.
+- **LIC-10** Consume one license seat per LAN sync counter terminal; a terminal receiving `SEAT_LIMIT` runs in `read-only` mode while the host continues working normally.
+- **LIC-11** Enforce read-only mode centrally in the main-process IPC layer using an exhaustive `CHANNEL_ACCESS` classification (`read` vs `mutate`), refusing mutating channels with `LICENSE_READ_ONLY` while allowing viewing, searching, printing, exporting, backup/restore, and license entry.
+- **LIC-12** Restrict license activation, validation, and deactivation changes to owners when signed in, provide Settings License UI with English/Nepali parity, and run background startup/daily validation and heartbeat timers safely.
+
 ## 3. Screens and visual language
 
 Navigation: Dashboard, Sales, Inventory, Customers, Suppliers (Owner only), Reports, Settings (Owner only). Right side of the bar shows the username, role badge (`Owner` or `Desk Clerk`), and a Sign out button. Setup and Login are centered cards on the page background; the bottom-right of each card shows the version text (REL-4) in the position the earlier mock used for "Version 1.0".

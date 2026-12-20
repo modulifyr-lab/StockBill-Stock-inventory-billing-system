@@ -2,10 +2,12 @@ import type BetterSqlite3 from "better-sqlite3";
 import { ipcMain, type IpcMainInvokeEvent } from "electron";
 import type { ZodError, ZodType } from "zod";
 import type { ChannelName } from "@shared/ipc";
+import { isMutatingChannel } from "@shared/ipc/channels";
 import type { UserRole } from "@shared/ipc/auth";
 import type { ApiResult, ErrorCode } from "@shared/ipc/common";
 import type { SyncDomain } from "@shared/ipc/sync";
 import { DomainError } from "../domain/errors";
+import { isLicenseReadOnly } from "../license/service";
 import { getSession, getSessionRole, type Session } from "../session";
 
 export interface HandlerContext {
@@ -42,6 +44,13 @@ const LOCAL_ONLY_CHANNELS = new Set<ChannelName>([
   "sync:testConnection",
   "sync:getStatus",
   "sync:triggerSync",
+  "license:getState",
+  "license:saveConfig",
+  "license:activate",
+  "license:validate",
+  "license:deactivate",
+  "license:chooseOfflineFile",
+  "license:importOfflineFile",
   "backup:chooseDirectory",
   "pdf:saveCurrent",
 ]);
@@ -94,6 +103,22 @@ export function getMutationDomains(channel: ChannelName): SyncDomain[] | null {
 let database: BetterSqlite3.Database | null = null;
 let remoteDispatcher: RemoteDispatcher | null = null;
 let mutationObserver: MutationObserver | null = null;
+let readOnlyOverride: ((db: BetterSqlite3.Database) => boolean) | null = null;
+
+/** Allows tests to override the read-only gate checker. */
+export function setReadOnlyChecker(checker: ((db: BetterSqlite3.Database) => boolean) | null): void {
+  readOnlyOverride = checker;
+}
+
+function checkLicenseReadOnly(db: BetterSqlite3.Database): boolean {
+  if (readOnlyOverride) {
+    return readOnlyOverride(db);
+  }
+  return isLicenseReadOnly(db);
+}
+
+const READ_ONLY_MESSAGE =
+  "StockBill is in read-only mode. Open Settings → License to activate or renew your license to make changes.";
 
 /** The registered database, set once by `registerAllHandlers` or updated on restore. */
 export function setDatabase(db: BetterSqlite3.Database): void {
@@ -172,12 +197,14 @@ function validationError(error: ZodError): ApiResult<never> {
 export interface HandlerOptions {
   auth: boolean;
   roles?: readonly UserRole[];
+  channel?: ChannelName;
 }
 
 /**
  * Builds the asynchronous function that every handler shares: validate input,
- * check the session and optional role when required, call the feature function and turn thrown
- * errors into results. Exported for tests that do not need Electron.
+ * check the session and optional role when required, enforce the central
+ * read-only license gate on mutating channels, call the feature function and
+ * turn thrown errors into results. Exported for tests that do not need Electron.
  */
 export function createHandler<In, Out>(
   schema: ZodType<In>,
@@ -207,6 +234,16 @@ export function createHandler<In, Out>(
       }
     }
 
+    if (options.channel && isMutatingChannel(options.channel) && ctx.db && checkLicenseReadOnly(ctx.db)) {
+      return {
+        ok: false,
+        error: {
+          code: "LICENSE_READ_ONLY",
+          message: READ_ONLY_MESSAGE,
+        },
+      };
+    }
+
     try {
       const data = await fn(parsed.data, ctx);
       return { ok: true, data };
@@ -233,7 +270,7 @@ export function handle<In, Out>(
   options: HandlerOptions,
   fn: (input: In, ctx: HandlerContext) => Out | Promise<Out>,
 ): void {
-  const handler = createHandler(schema, options, fn);
+  const handler = createHandler(schema, { ...options, channel }, fn);
 
   registeredChannels.add(channel);
   channelDispatchers.set(
@@ -242,6 +279,17 @@ export function handle<In, Out>(
   );
 
   ipcMain.handle(channel, async (_event: IpcMainInvokeEvent, rawInput: unknown) => {
+    // Enforce terminal-local read-only license gate BEFORE delegating mutations to LAN Host.
+    if (database !== null && isMutatingChannel(channel) && checkLicenseReadOnly(database)) {
+      return {
+        ok: false,
+        error: {
+          code: "LICENSE_READ_ONLY",
+          message: READ_ONLY_MESSAGE,
+        },
+      } satisfies ApiResult<never>;
+    }
+
     if (!isLocalOnlyChannel(channel) && remoteDispatcher) {
       const delegated = remoteDispatcher(channel, rawInput);
       if (delegated !== null) {

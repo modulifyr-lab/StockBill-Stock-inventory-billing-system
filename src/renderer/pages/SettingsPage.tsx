@@ -20,6 +20,7 @@ import { call } from "../api";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Button, Field, Select, TextInput } from "../components/Controls";
 import { Loading } from "../components/EmptyState";
+import { LicenseSettingsPanel } from "../components/LicenseSettingsPanel";
 import { NavBar } from "../components/NavBar";
 import { PageFrame } from "../components/PageFrame";
 import { PageHeader } from "../components/PageHeader";
@@ -2445,6 +2446,7 @@ export function SettingsPage(): React.JSX.Element {
               </div>
             </Panel>
           </div>
+          <LicenseSettingsPanel />
           </>
         )}
 

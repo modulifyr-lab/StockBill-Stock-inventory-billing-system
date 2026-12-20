@@ -448,3 +448,37 @@ If the Wi-Fi briefly disconnects at a counter terminal while ringing up a Walk-i
 
 - **Updating on Windows from a very old version asks for Administrator permission once.**  
   Older versions installed inside `Program Files` required Windows Admin permission one last time to remove the old folder. Every new version after that installs inside your normal user folder and updates automatically without Admin prompts.
+
+---
+
+## 13. License, Trial & Updates (For Shop Owners)
+
+### 14-Day Free Trial
+When you first set up your shop in StockBill, a **14-day free trial** starts automatically. All features work during the trial. A small banner near the top of the screen shows how many days are left.
+
+### Activating Your License Key
+1. Sign in as the **Owner** and open **Settings → License**.
+2. Type (or paste) the license key you received when you purchased StockBill into **Enter or change key**.
+3. Click **Activate key**.  
+   *(If your shop computer has no internet connection, ask support for an offline `.lic` file bound to your **Device ID**, then click **Import .lic file**.)*
+
+### What Happens Offline?
+- A **one-time perpetual license** keeps working on your shop computer forever — even if your internet goes down for months.
+- If StockBill has not been able to reach the license server for **60 days**, you will see a quiet reminder showing when it was last checked. It will **never** stop you from billing.
+- StockBill never sends your shop name, sales, products, or customer data to the license server.
+
+### What Is Read-Only Mode?
+If your 14-day trial ends without a key — or if a license is expired, revoked, or suspended — StockBill switches to **Read-only mode** so your shop records are never lost:
+- You can still **sign in, view and search everything, print and reprint old bills, export CSV/PDF reports, create backups, restore backups**, and open **Settings → License** to enter a valid key.
+- Creating or editing sales, products, stock, supplier invoices, customers, payments, or returns is paused until a valid key is activated.
+
+### Extra Counter Computers (Seats)
+If you connect additional counter computers using **Multi-user shop sync**, each extra counter uses one seat on your license key. If all seats are in use, that extra counter opens in **read-only mode** while your main shop computer keeps working normally.
+
+### Moving StockBill to a New Computer
+1. On the **old** computer, open **Settings → License** and click **Deactivate this computer**. This frees your seat.
+2. Install StockBill on the **new** computer, restore your latest backup, open **Settings → License**, and activate your key.
+
+### Renewing Updates After One Year
+Your one-time purchase includes **one year of free updates**. After the **Updates included until** date passes, StockBill keeps working normally on your installed version forever. If you want a newer version released after that date, contact support to renew your update window, then click **Check now** in **Settings → License**.
+

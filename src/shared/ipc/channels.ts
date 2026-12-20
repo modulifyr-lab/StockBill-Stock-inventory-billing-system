@@ -1,5 +1,7 @@
 import type { ChannelName } from "./index";
 
+export type ChannelAccess = "read" | "mutate";
+
 export const CHANNELS = [
   "app:getVersion",
   "auth:status",
@@ -86,8 +88,138 @@ export const CHANNELS = [
   "sync:testConnection",
   "sync:getStatus",
   "sync:triggerSync",
+  "license:getState",
+  "license:saveConfig",
+  "license:activate",
+  "license:validate",
+  "license:deactivate",
+  "license:chooseOfflineFile",
+  "license:importOfflineFile",
   "pdf:saveCurrent",
 ] as const satisfies readonly ChannelName[];
+
+/**
+ * Exhaustive classification used by the central read-only license gate in `src/main/ipc/handle.ts`.
+ * In read-only mode, every `mutate` channel is refused while every `read` channel remains available
+ * (viewing, searching, printing/reprinting, CSV/PDF export, backup/restore, settings & license management).
+ * Adding a new channel without classifying it here fails both TypeScript compilation and the gate test.
+ */
+export const CHANNEL_ACCESS: Record<ChannelName, ChannelAccess> = {
+  "app:getVersion": "read",
+  "auth:status": "read",
+  "auth:setup": "read",
+  "auth:login": "read",
+  "auth:logout": "read",
+
+  "inventory:list": "read",
+  "inventory:alertSummary": "read",
+  "inventory:categories": "read",
+  "inventory:save": "mutate",
+  "inventory:delete": "mutate",
+  "inventory:adjustStock": "mutate",
+  "inventory:applyStocktake": "mutate",
+  "inventory:adjustments": "read",
+  "inventory:movements": "read",
+  "inventory:importCsv": "mutate",
+
+  "suppliers:listActive": "read",
+  "suppliers:productOptions": "read",
+  "suppliers:list": "read",
+  "suppliers:get": "read",
+  "suppliers:save": "mutate",
+  "suppliers:delete": "mutate",
+  "suppliers:setProducts": "mutate",
+  "invoices:create": "mutate",
+  "payments:record": "mutate",
+
+  "po:list": "read",
+  "po:suggestLowStock": "read",
+  "po:create": "mutate",
+  "po:updateStatus": "mutate",
+  "po:convertToInvoice": "mutate",
+
+  "customers:listActive": "read",
+  "customers:list": "read",
+  "customers:get": "read",
+  "customers:save": "mutate",
+  "customers:delete": "mutate",
+  "customers:recordPayment": "mutate",
+
+  "sales:picker": "read",
+  "sales:save": "mutate",
+  "sales:day": "read",
+  "sales:update": "mutate",
+  "sales:delete": "mutate",
+  "sales:getBill": "read",
+  "sales:createReturn": "mutate",
+  "sales:voidBill": "mutate",
+
+  "dashboard:get": "read",
+  "dashboard:getLowStock": "read",
+
+  "reports:get": "read",
+  "reports:exportCsv": "read",
+
+  "settings:get": "read",
+  "settings:save": "mutate",
+  "language:get": "read",
+  "language:set": "read",
+  "window:getMode": "read",
+  "window:setMode": "read",
+
+  "staff:list": "read",
+  "staff:create": "mutate",
+  "staff:toggleActive": "mutate",
+  "staff:updateRole": "mutate",
+  "staff:resetPassword": "mutate",
+
+  "backup:export": "read",
+  "backup:import": "read",
+  "backup:resetDemo": "mutate",
+  "backup:getAutoConfig": "read",
+  "backup:saveAutoConfig": "read",
+  "backup:chooseDirectory": "read",
+  "backup:runNow": "read",
+  "backup:restoreAuto": "read",
+
+  "audit:list": "read",
+
+  "expenses:list": "read",
+  "expenses:save": "mutate",
+  "expenses:delete": "mutate",
+
+  "shifts:current": "read",
+  "shifts:open": "mutate",
+  "shifts:close": "mutate",
+  "shifts:history": "read",
+
+  "updater:getState": "read",
+  "updater:saveConfig": "read",
+  "updater:check": "read",
+  "updater:download": "read",
+  "updater:install": "read",
+
+  "sync:getConfig": "read",
+  "sync:saveConfig": "read",
+  "sync:regenerateKey": "read",
+  "sync:testConnection": "read",
+  "sync:getStatus": "read",
+  "sync:triggerSync": "read",
+
+  "license:getState": "read",
+  "license:saveConfig": "read",
+  "license:activate": "read",
+  "license:validate": "read",
+  "license:deactivate": "read",
+  "license:chooseOfflineFile": "read",
+  "license:importOfflineFile": "read",
+
+  "pdf:saveCurrent": "read",
+};
+
+export function isMutatingChannel(channel: ChannelName): boolean {
+  return CHANNEL_ACCESS[channel] === "mutate";
+}
 
 type Assert<T extends true> = T;
 

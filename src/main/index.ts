@@ -11,6 +11,7 @@ import { getSavedWindowMode } from "./domain/windowMode";
 import { registerAllHandlers } from "./ipc";
 import { getDatabase } from "./ipc/handle";
 import { applyWindowMode } from "./ipc/window";
+import { startLicenseHeartbeat } from "./license/service";
 import { syncManager } from "./sync/manager";
 import { isUpdaterQuitting, startStartupUpdateCheck } from "./updater/service";
 import type { WindowMode } from "@shared/ipc/settings";
@@ -18,6 +19,7 @@ import type { WindowMode } from "@shared/ipc/settings";
 let activeDb: BetterSqlite3.Database | null = null;
 let stopBackupScheduler: (() => void) | null = null;
 let stopUpdateTimer: (() => void) | null = null;
+let stopLicenseTimer: (() => void) | null = null;
 let quitBackupDone = false;
 let quitBackupInFlight = false;
 
@@ -111,6 +113,7 @@ if (!hasSingleInstanceLock) {
   });
   stopBackupScheduler = startDailyBackupScheduler(db, getDefaultBackupDir());
   stopUpdateTimer = startStartupUpdateCheck(db);
+  stopLicenseTimer = startLicenseHeartbeat(db);
 
   const initialWindowMode = getSavedWindowMode(db);
   createWindow(initialWindowMode);
@@ -133,6 +136,8 @@ function cleanupShutdownHandles(db: BetterSqlite3.Database): void {
   stopBackupScheduler = null;
   stopUpdateTimer?.();
   stopUpdateTimer = null;
+  stopLicenseTimer?.();
+  stopLicenseTimer = null;
   try {
     db.pragma("wal_checkpoint(TRUNCATE)");
   } catch {
