@@ -1,7 +1,7 @@
 name: Release
 
 # Runs on every push to main that changes more than documentation.
-# verify -> version (tag from Conventional Commits) -> build installers on 3 OSes -> publish installers & latest*.yml to separate releases host
+# verify -> version (tag from Conventional Commits) -> build installers on 3 OSes -> publish GitHub Release with installers, latest*.yml, blockmaps & SHA256SUMS.txt
 
 on:
   push:
@@ -121,39 +121,101 @@ jobs:
             dist/*.AppImage
             dist/*.dmg
             dist/*.zip
-            dist/*.yml
+            dist/latest*.yml
             dist/*.blockmap
           if-no-files-found: error
 
   publish:
-    name: Publish to generic releases host
+    name: Publish GitHub Release
     needs: [version, build]
-    if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.new_tag != '' }}
+    if: ${{ needs.version.result == 'success' && needs.build.result == 'success' && needs.version.outputs.new_tag != '' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Download installers and update manifests
+      - name: Download installers, manifests, and blockmaps
         uses: actions/download-artifact@v4
         with:
           pattern: installers-*
           path: release-files
           merge-multiple: true
 
-      - name: Upload installers and latest*.yml to S3-compatible releases bucket
-        if: ${{ secrets.RELEASES_S3_BUCKET != '' && secrets.RELEASES_S3_ENDPOINT != '' }}
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.RELEASES_S3_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.RELEASES_S3_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: ${{ vars.RELEASES_S3_REGION || 'auto' }}
-          BUCKET: ${{ secrets.RELEASES_S3_BUCKET }}
-          ENDPOINT: ${{ secrets.RELEASES_S3_ENDPOINT }}
+      - name: Verify required release files and generate SHA256SUMS.txt
+        shell: bash
         run: |
-          aws s3 cp release-files/ "s3://${BUCKET}/" \
-            --recursive \
-            --endpoint-url "${ENDPOINT}" \
-            --exclude "*" \
-            --include "*.exe" \
-            --include "*.AppImage" \
-            --include "*.dmg" \
-            --include "*.zip" \
-            --include "*.blockmap" \
-            --include "latest*.yml"
+          set -euo pipefail
+          cd release-files
+          shopt -s nullglob
+
+          missing=0
+          require_glob() {
+            local label="$1"
+            shift
+            if (( $# == 0 )); then
+              echo "::error::Missing required release artifact: ${label}"
+              missing=1
+            fi
+          }
+
+          require_glob "*.exe" *.exe
+          require_glob "*.AppImage" *.AppImage
+          require_glob "*.dmg" *.dmg
+          require_glob "*.zip" *.zip
+          require_glob "*.blockmap" *.blockmap
+          require_glob "*.exe.blockmap" *.exe.blockmap
+          require_glob "*.zip.blockmap" *.zip.blockmap
+
+          for manifest in latest.yml latest-linux.yml latest-mac.yml; do
+            if [[ ! -s "${manifest}" ]]; then
+              echo "::error::Missing or empty required update manifest: ${manifest}"
+              missing=1
+            fi
+          done
+
+          if (( missing != 0 )); then
+            echo "Contents of release-files/:"
+            ls -la
+            exit 1
+          fi
+
+          files=(*.exe *.AppImage *.dmg *.zip *.blockmap latest*.yml)
+          sha256sum -- "${files[@]}" > SHA256SUMS.txt
+          if [[ ! -s SHA256SUMS.txt ]]; then
+            echo "::error::SHA256SUMS.txt was not generated or is empty"
+            exit 1
+          fi
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.new_tag }}
+          VERSION: ${{ needs.version.outputs.new_version }}
+        run: |
+          set -euo pipefail
+          if [[ "${TAG}" != "v${VERSION}" ]]; then
+            echo "::error::Expected tag v${VERSION} but got ${TAG}"
+            exit 1
+          fi
+
+          cd release-files
+          shopt -s nullglob
+          assets=(*.exe *.AppImage *.dmg *.zip *.blockmap latest*.yml SHA256SUMS.txt)
+          if [[ ! -s SHA256SUMS.txt ]]; then
+            echo "::error::Missing or empty SHA256SUMS.txt"
+            exit 1
+          fi
+          if (( ${#assets[@]} == 0 )); then
+            echo "::error::No release assets found to attach to ${TAG}"
+            exit 1
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" --clobber -- "${assets[@]}"
+          else
+            gh release create "${TAG}" \
+              --verify-tag \
+              --title "${TAG}" \
+              --generate-notes \
+              -- "${assets[@]}"
+          fi
